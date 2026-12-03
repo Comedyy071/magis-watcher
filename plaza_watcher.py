@@ -33,19 +33,41 @@ els => els.map(a => {
 """
 
 
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+
+
 def fetch_listings():
+    last_err = None
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page()
-        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(12000)
-        items = page.eval_on_selector_all('a[href*="/details/"]', JS)
-        if not items:
-            body = page.inner_text("body")
-            print("No listing links found. Page text starts with:")
-            print(" ".join(body.split())[:600])
+        ctx = browser.new_context(user_agent=UA, locale="en-GB",
+                                  viewport={"width": 1280, "height": 900})
+        ctx.route("**/*", lambda r: r.abort()
+                  if r.request.resource_type in ("image", "media", "font")
+                  else r.continue_())
+        for attempt in range(1, 4):
+            page = ctx.new_page()
+            try:
+                page.goto(URL, wait_until="commit", timeout=45000)
+                # page is really loaded once the filter bar has rendered
+                page.wait_for_function(
+                    "document.body && document.body.innerText.includes('Rental price')",
+                    timeout=40000)
+                page.wait_for_timeout(8000)  # let the listings arrive
+                items = page.eval_on_selector_all('a[href*="/details/"]', JS)
+                if not items:
+                    body = page.inner_text("body")
+                    print("No listing links found. Page text starts with:")
+                    print(" ".join(body.split())[:400])
+                browser.close()
+                return {i["url"]: i["text"] for i in items}
+            except Exception as e:
+                last_err = e
+                print(f"Attempt {attempt} failed: {str(e)[:150]}")
+                page.close()
         browser.close()
-    return {i["url"]: i["text"] for i in items}
+    raise RuntimeError(f"All attempts failed: {last_err}")
 
 
 def notify(url, text):
