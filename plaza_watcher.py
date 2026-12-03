@@ -37,8 +37,8 @@ def fetch_listings():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
-        page.goto(URL, wait_until="networkidle", timeout=60000)
-        page.wait_for_timeout(4000)
+        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(12000)
         items = page.eval_on_selector_all('a[href*="/details/"]', JS)
         if not items:
             body = page.inner_text("body")
